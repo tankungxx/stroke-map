@@ -1,0 +1,59 @@
+# เอาหน้าแผนที่ขึ้น GitHub Pages โดยใส่ Longdo key จาก GitHub Secrets ตอน deploy
+# key ไม่อยู่ในโค้ดของ repo: index.html ใน repo มี  const LONGDO_KEY = "";  (ค่าว่าง)
+# ต้องตั้ง Secret ชื่อ LONGDO_KEY ที่ Settings → Secrets and variables → Actions ก่อน
+name: Deploy map to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Put Longdo key into the page
+        env:
+          LONGDO_KEY: ${{ secrets.LONGDO_KEY }}
+        run: |
+          mkdir -p _site
+          python3 - <<'PY'
+          import os, re, sys
+          key = os.environ.get("LONGDO_KEY", "").strip()
+          html = open("index.html", encoding="utf-8").read()
+          line = '\nconst LONGDO_KEY = "";\n'
+          if html.count(line) != 1:
+              sys.exit("index.html: ไม่พบบรรทัด const LONGDO_KEY = \"\"; (ห้ามใส่ key ลงในไฟล์ใน repo)")
+          if not key:
+              print("::warning::ยังไม่ได้ตั้ง Secret LONGDO_KEY หน้าเว็บจะใช้แผนที่สำรองแทน Longdo")
+          elif not re.fullmatch(r"[A-Za-z0-9]{8,128}", key):
+              sys.exit("Secret LONGDO_KEY มีตัวอักษรที่ไม่ใช่ key ของ Longdo ตรวจว่าวางมาครบและไม่มีช่องว่าง")
+          else:
+              html = html.replace(line, '\nconst LONGDO_KEY = "' + key + '";\n')
+              print("ใส่ Longdo key แล้ว")
+          open("_site/index.html", "w", encoding="utf-8").write(html)
+          PY
+          touch _site/.nojekyll
+
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+      - id: deployment
+        uses: actions/deploy-pages@v4
