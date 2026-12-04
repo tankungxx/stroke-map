@@ -226,6 +226,10 @@ dialog .foot{display:flex;gap:8px;justify-content:flex-end;padding:12px 20px;bor
 .nearby .nb small{color:var(--ink3);white-space:nowrap;font-variant-numeric:tabular-nums}
 .pt-pin{width:30px;height:30px;border-radius:50%;background:#dc2626;border:3px solid #fff;box-shadow:0 0 0 4px rgba(220,38,38,.25),0 3px 10px rgba(0,0,0,.35);display:grid;place-items:center;animation:ptp 1.6s ease-out infinite}
 .pt-pin i{width:8px;height:8px;border-radius:50%;background:#fff}
+.road-pin{width:28px;height:28px;display:grid;place-items:center}
+.road-pin i{width:14px;height:14px;border-radius:3px;background:#1d4ed8;border:2.5px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.4);transform:rotate(45deg)}
+.roadbox{margin-top:8px;padding:8px 10px;border:1px solid #bfdbfe;background:#eff6ff;border-radius:8px;font-size:13px}
+.roadbox .rdot{display:inline-block;width:9px;height:9px;border-radius:2px;background:#1d4ed8;transform:rotate(45deg);margin-right:6px;vertical-align:1px}
 @keyframes ptp{0%{box-shadow:0 0 0 0 rgba(220,38,38,.45),0 3px 10px rgba(0,0,0,.35)}100%{box-shadow:0 0 0 16px rgba(220,38,38,0),0 3px 10px rgba(0,0,0,.35)}}
 .mapwrap.picking #map,.mapwrap.picking .leaflet-container,.mapwrap.picking .leaflet-interactive{cursor:crosshair}
 .near td{vertical-align:top}
@@ -854,6 +858,10 @@ function renderDrawer(){
         ${inf.dist?`<dt>เขต/อำเภอ</dt><dd>${esc(inf.dist)}</dd>`:''}
         ${inf.prov?`<dt>จังหวัด</dt><dd>${esc(inf.prov)}${inf.post?' '+esc(inf.post):''}</dd>`:''}
       </dl>`}
+      ${inf&&inf.roadPt?`<div class="roadbox"><div><span class="rdot"></span><b>ถนนที่ใกล้ที่สุด:</b> ${esc(inf.roadPt.name)} · ${inf.roadPt.km<=0.01?'หมุดอยู่บนถนนแล้ว':'ห่าง '+fmtM(inf.roadPt.km)}</div>
+        <div class="muted ll">${fmtLL(inf.roadPt.lat,inf.roadPt.lng)}</div>
+        ${inf.roadPt.km>0.01?`<div class="btns" style="margin-top:6px"><button class="btn sm" id="pToRoad">ย้ายหมุดไปที่จุดบนถนน</button> <button class="btn sm" id="pCopyRoad">คัดลอกพิกัดจุดบนถนน</button> <a class="btn sm" target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=${inf.roadPt.lat},${inf.roadPt.lng}">G↗</a></div>
+        <div class="muted" style="margin-top:4px">ใช้เมื่อผู้ป่วยอยู่ในซอยลึก หมู่บ้าน หรือพื้นที่ปิด เพื่อหาจุดที่รถพยาบาลเข้าถึงได้ ควรสอบถามทางเข้าจากผู้แจ้งเพิ่ม</div>`:''}</div>`:''}
       <dl class="kv" style="margin-top:6px"><dt>พิกัด</dt><dd><span class="ll">${fmtLL(p.lat,p.lng)}</span> <button class="btn sm" id="pCopyLL">คัดลอก</button> <a class="btn sm" target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=${p.lat},${p.lng}">G↗</a></dd></dl>
       ${inf&&inf.near&&inf.near.length?`<div class="nearby"><div class="muted" style="margin:8px 0 4px">สถานที่ใกล้เคียง · คลิกเพื่อย้ายหมุดไปที่นั่น</div>${inf.near.map((x,i)=>`<button class="nb" data-nb="${i}"><span>${esc(x.name)}</span><small>${fmtM(x.km)}</small></button>`).join('')}</div>`:''}
     </div>`;
@@ -908,6 +916,10 @@ function wireDrawer(){
   if(s.kind==='p'){
     on('pClear','click',clearPatient);
     on('pCopy','click',copyPatientSummary);
+    on('pToRoad','click',()=>{ const p=UI.pt; const rp=p&&p.info&&p.info.roadPt; if(!rp) return;
+      setPatient({lat:rp.lat,lng:rp.lng,name:`จุดบน${rp.name}`,addr:''}); });
+    on('pCopyRoad','click',()=>{ const rp=UI.pt&&UI.pt.info&&UI.pt.info.roadPt; if(!rp) return; const txt=fmtLL(rp.lat,rp.lng); const done=()=>toast('คัดลอกพิกัดจุดบนถนนแล้ว');
+      if(navigator.clipboard&&navigator.clipboard.writeText) navigator.clipboard.writeText(txt).then(done,()=>fallbackCopy(txt,done)); else fallbackCopy(txt,done); });
     on('pCopyLL','click',()=>{ const p=UI.pt; if(!p) return; const txt=fmtLL(p.lat,p.lng); const done=()=>toast('คัดลอกพิกัดแล้ว');
       if(navigator.clipboard&&navigator.clipboard.writeText) navigator.clipboard.writeText(txt).then(done,()=>fallbackCopy(txt,done)); else fallbackCopy(txt,done); });
     $('#drawer').querySelectorAll('[data-nb]').forEach(b=>b.addEventListener('click',()=>{ const p=UI.pt; const x=p&&p.info&&p.info.near[+b.dataset.nb]; if(!x) return;
@@ -997,7 +1009,8 @@ async function placeInfo(lat,lng){
     const near=((pois&&pois.data)||[]).filter(x=>x.name&&x.lat&&!x.obsoleted&&x.type!=='road'&&!/^(ถนน|\d|เลขที่)/.test(x.name.trim())&&!/(แขวง|ตำบล|ต\.|อ\.)\S/.test(x.name))
       .map(x=>({name:x.name.trim(),addr:x.address||'',lat:+x.lat,lng:+x.lon,km:haversineKm([lat,lng],[+x.lat,+x.lon])}))
       .filter((x,i,arr)=>arr.findIndex(y=>y.name===x.name)===i).sort((x,y)=>x.km-y.km).slice(0,6);
-    info = a ? {road:a.road||'', sub:a.subdistrict||'', dist:a.district||'', prov:a.province||'', post:a.postcode||'', aoi:a.aoi||'', near, src:'Longdo'} : (near.length?{near,src:'Longdo'}:null);
+    const rp = a && a.road_lat && a.road_lon ? {lat:+a.road_lat, lng:+a.road_lon, name:a.road||'ถนนไม่ทราบชื่อ', km:haversineKm([lat,lng],[+a.road_lat,+a.road_lon])} : null;
+    info = a ? {road:a.road||'', sub:a.subdistrict||'', dist:a.district||'', prov:a.province||'', post:a.postcode||'', aoi:a.aoi||'', near, roadPt:rp, src:'Longdo'} : (near.length?{near,src:'Longdo'}:null);
   }
   if(!info){
     try{ const j=await tmo(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lng}&accept-language=th&zoom=18`); const d=j.address||{};
@@ -1055,7 +1068,7 @@ async function setPatient(p){
   E.fit([p.lat-.03,p.lng-.04,p.lat+.03,p.lng+.06]);
   placeInfo(p.lat,p.lng).then(info=>{ if(UI.pt!==pt) return; pt.info=info;
     if(info){ if(!pt.addr) pt.addr=info.full; if(pt.coord&&info.label) pt.name=info.label; }
-    if(UI.sel&&UI.sel.kind==='p') renderDrawer(); });
+    renderPatient(); if(UI.sel&&UI.sel.kind==='p') renderDrawer(); });
   const list=await nearestFrom(p.lat,p.lng);
   if(UI.pt!==pt) return;
   pt.list=list.sort((a,b)=>a.min-b.min); pt.est=!!(list[0]&&list[0].est);
@@ -1072,6 +1085,11 @@ function renderPatient(){
   if(!E) return; E.clear('ptl'); E.clear('pt');
   const p=UI.pt; if(!p) return;
   topHosp(3).forEach((x,i)=>E.line('ptl',[[[p.lat,p.lng],[x.h.lat,x.h.lng]]],{stroke:i===0?'#dc2626':'#475569',width:i===0?3:2,dash:true,strokeOpacity:i===0?.95:.55}));
+  const rp=p.info&&p.info.roadPt;
+  if(rp && rp.km>0.01){
+    E.line('ptl',[[[p.lat,p.lng],[rp.lat,rp.lng]]],{stroke:'#1d4ed8',width:2.5,dash:true,strokeOpacity:.9});
+    E.marker('pt',rp.lat,rp.lng,'<div class="road-pin" title="จุดบนถนนที่ใกล้ที่สุด"><i></i></div>',{kind:'p',id:'pt'});
+  }
   E.marker('pt',p.lat,p.lng,'<div class="pt-pin"><i></i></div>',{kind:'p',id:'pt'});
 }
 function clearPatient(){ UI.pt=null; if(UI.sel&&UI.sel.kind==='p') UI.sel=null; if(E&&E.clearRoute) E.clearRoute(); renderPatient(); renderDrawer(); $('#fq').value=''; }
@@ -1080,7 +1098,7 @@ function copyPatientSummary(){
   const capTxt=code=>{ const c=S.caps[code]; const y=CAPS.filter(x=>c[x.k]==='y').map(x=>x.s); return y.length?` [${y.join(', ')}]`:''; };
   const area=p.cust?S.customs.find(c=>c.id===p.cust):null;
   const respCode=area&&area.hosp?area.hosp:(p.dist?S.assign[p.dist]:null);
-  const lines=[`จุดที่ผู้ป่วยแจ้ง: ${p.name}${p.dist?` (เขต${p.dist})`:''}`, ...(p.addr&&p.addr!==p.name?[`ที่อยู่: ${p.addr}`]:[]), `พิกัด: ${fmtLL(p.lat,p.lng)}`, `รพ. ที่ขับรถถึงเร็วที่สุด${filterOn()?' (เฉพาะที่มี '+CAPS.filter(x=>UI.filt[x.k]).map(x=>x.s).join(' + ')+')':''}:`];
+  const lines=[`จุดที่ผู้ป่วยแจ้ง: ${p.name}${p.dist?` (เขต${p.dist})`:''}`, ...(p.addr&&p.addr!==p.name?[`ที่อยู่: ${p.addr}`]:[]), `พิกัด: ${fmtLL(p.lat,p.lng)}`, ...(p.info&&p.info.roadPt&&p.info.roadPt.km>0.01?[`จุดบนถนนที่ใกล้ที่สุด: ${p.info.roadPt.name} (ห่าง ${fmtM(p.info.roadPt.km)}) ${fmtLL(p.info.roadPt.lat,p.info.roadPt.lng)}`]:[]), `รพ. ที่ขับรถถึงเร็วที่สุด${filterOn()?' (เฉพาะที่มี '+CAPS.filter(x=>UI.filt[x.k]).map(x=>x.s).join(' + ')+')':''}:`];
   topHosp(3).forEach((x,i)=>lines.push(`${i+1}. ${x.h.full} — ${fmtKm(x.km)} ประมาณ ${fmtMin(x.min)}${capTxt(x.h.code)}`));
   if(respCode) lines.push(`รพ. ตามพื้นที่รับผิดชอบ: ${HBY[respCode].full}`);
   lines.push(p.est?'(เวลาประมาณจากระยะเส้นตรง)':'(เวลาขับรถเมื่อถนนโล่ง ช่วงรถติดอาจนานกว่านี้)');
