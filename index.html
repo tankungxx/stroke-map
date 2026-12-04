@@ -136,6 +136,9 @@ button.kpi:hover{border-color:var(--line2)}
 .legend{position:absolute;left:12px;bottom:12px;background:rgba(255,255,255,.96);border:1px solid var(--line);border-radius:10px;padding:8px 10px;font-size:11.5px;color:var(--ink2);box-shadow:var(--shadow);z-index:900;display:grid;gap:4px}
 .legend div{display:flex;align-items:center;gap:7px}
 .legend .s{width:18px;height:11px;border-radius:3px;flex:none}
+.legend .lgsw{display:flex;align-items:center;gap:6px;font-weight:600;color:var(--ink);cursor:pointer;padding-bottom:4px;margin-bottom:2px;border-bottom:1px solid var(--line)}
+.legend .lgsw.lock{cursor:default}
+.tbl .org{font-size:11px;margin:1px 0 2px}
 .tip{position:absolute;pointer-events:none;background:#0f172a;color:#fff;font-size:12px;padding:6px 9px;border-radius:7px;z-index:1500;white-space:nowrap;display:none;box-shadow:0 4px 12px rgba(0,0,0,.2)}
 .tip small{color:#cbd5e1}
 .drawbar[hidden]{display:none}
@@ -276,11 +279,6 @@ dialog .foot{display:flex;gap:8px;justify-content:flex-end;padding:12px 20px;bor
           <div class="findnote" id="findnote"></div>
         </div>
         <div class="sec">
-          <h3>ภาพรวม</h3>
-          <div class="kpis" id="kpis"></div>
-          <div class="issues" id="issues"></div>
-        </div>
-        <div class="sec">
           <h3>โหมดการทำงาน</h3>
           <div class="seg" id="modes">
             <button data-mode="view" class="on"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>ดูข้อมูล</button>
@@ -305,12 +303,7 @@ dialog .foot{display:flex;gap:8px;justify-content:flex-end;padding:12px 20px;bor
 
     <div class="mapwrap" id="mapwrap">
       <div id="map"></div>
-      <div class="legend" id="legend">
-        <div><span class="s" style="background:rgba(59,130,246,.38);border:1px solid #fff"></span>สีพื้น = รพ. ที่รับผิดชอบ</div>
-        <div><span class="s" style="border-top:3px solid #1e293b;height:0;border-radius:0"></span>ขอบพื้นที่รับผิดชอบของแต่ละ รพ.</div>
-        <div><span class="s" style="background:rgba(234,88,12,.35);border:2px dashed #7c2d12"></span>พื้นที่ที่วาดเอง (ทับเขตได้)</div>
-        <div><span class="s" style="background:#e5e7eb;border:2px dashed #dc2626"></span>ยังไม่มี รพ. รับ</div>
-      </div>
+      <div class="legend" id="legend"></div>
       <div class="drawbar" id="drawbar" hidden>
         <span id="drawMsg">คลิกบนแผนที่เพื่อวางจุด</span>
         <button class="btn sm" id="drawUndo">ย้อนจุด</button>
@@ -373,7 +366,7 @@ function freshState(){
   };
 }
 let S = load() || freshState();
-const UI = {mode:'view', brush:null, sel:null, filt:{su:false,ct:false,tpa:false,evt:false}, q:'', org:'', issuesOpen:false, draft:[]};
+const UI = {mode:'view', brush:null, sel:null, filt:{su:false,ct:false,tpa:false,evt:false}, q:'', org:'', draft:[], colorBy:(()=>{ try{ return localStorage.getItem('strokeMap.colorBy')==='1'; }catch(e){ return false; } })()};
 const undoStack = [];
 
 function load(){
@@ -603,12 +596,17 @@ function LeafletEngine(el, ready){
 }
 
 /* ============================== rendering ============================== */
+// สีตั้งต้นเป็นสีเดียวทั้งแผนที่ · แยกสีตาม รพ. เมื่อเปิดสวิตช์ หรืออยู่ในโหมดระบายเขต
+function colorOn(){ return UI.colorBy || UI.mode==='paint'; }
+const NEUTRAL={stroke:'#64748b',width:1,fill:'#94a3b8',fillOpacity:.12};
 function renderDistricts(){
   E.clear('dist');
+  const selH = UI.sel && UI.sel.kind==='h' ? UI.sel.id : null;
   for(const d of DIST){
     const code=S.assign[d.name]; const h=HBY[code];
     let st;
-    if(!h) st={stroke:'#dc2626',width:1.6,dash:true,fill:'#9ca3af',fillOpacity:.38};
+    if(!colorOn()) st = h && code===selH ? {stroke:'#ffffff',width:1,fill:h.color,fillOpacity:.4} : NEUTRAL;
+    else if(!h) st={stroke:'#dc2626',width:1.6,dash:true,fill:'#9ca3af',fillOpacity:.38};
     else if(filterOn() && !capOk(code)) st={stroke:h.color,width:1.4,dash:true,fill:h.color,fillOpacity:.10};
     else st={stroke:'#ffffff',width:1,fill:h.color,fillOpacity:.36};
     E.poly('dist',d.rings,st,{kind:'d',id:d.name});
@@ -616,6 +614,7 @@ function renderDistricts(){
 }
 function renderOutlines(){
   E.clear('outl');
+  if(!colorOn()) return;
   const o=catchmentOutlines();
   for(const [code,rings] of Object.entries(o)) E.line('outl',rings,{stroke:'#1e293b',width:2.2,strokeOpacity:.85});
 }
@@ -653,27 +652,20 @@ function renderDraft(){
 function renderMap(){ if(!E) return; renderDistricts(); renderOutlines(); renderCustoms(); renderSel(); renderMarkers(); renderPatient(); }
 
 /* ----- side panel ----- */
-function renderKpis(){
-  const I=computeIssues();
-  const assigned=DIST.length-I.unassigned.length;
-  const k=[
-    {v:`${assigned}/${DIST.length}`, l:'เขตที่มี รพ. รับแล้ว', c:assigned===DIST.length?'ok':''},
-    {v:I.unassigned.length, l:'เขตที่ยังไม่มี รพ. รับ', c:I.unassigned.length?'bad':'ok'},
-    {v:I.slow.length, l:`เขตที่ขับรถเกิน ${SLOW_MIN} นาที`, c:I.slow.length?'warn':'ok'},
-    {v:S.customs.length+(I.overl.length?` · ทับ ${I.overl.length}`:''), l:'พื้นที่ที่วาดเอง', c:I.overl.length?'warn':''},
+function renderLegend(){
+  const on=colorOn();
+  const rows = on ? [
+    '<div><span class="s" style="background:rgba(59,130,246,.38);border:1px solid #fff"></span>สีพื้น = รพ. ที่รับผิดชอบ</div>',
+    '<div><span class="s" style="border-top:3px solid #1e293b;height:0;border-radius:0"></span>ขอบพื้นที่รับผิดชอบของแต่ละ รพ.</div>',
+    '<div><span class="s" style="background:rgba(234,88,12,.35);border:2px dashed #7c2d12"></span>พื้นที่ที่วาดเอง (ทับเขตได้)</div>',
+    '<div><span class="s" style="background:#e5e7eb;border:2px dashed #dc2626"></span>ยังไม่มี รพ. รับ</div>'
+  ] : [
+    '<div><span class="s" style="background:rgba(148,163,184,.25);border:1px solid #64748b"></span>เขตในกรุงเทพฯ</div>',
+    '<div class="muted">คลิกหมุด รพ. เพื่อดูพื้นที่ที่ รพ. นั้นรับผิดชอบ</div>',
+    '<div><span class="s" style="background:rgba(234,88,12,.35);border:2px dashed #7c2d12"></span>พื้นที่ที่วาดเอง (ทับเขตได้)</div>'
   ];
-  $('#kpis').innerHTML=k.map(x=>`<button class="kpi ${x.c}" data-issues="1"><b>${x.v}</b><span>${x.l}</span></button>`).join('');
-  const items=[];
-  I.unassigned.forEach(d=>items.push({c:'#dc2626',t:`เขต${d.name} ยังไม่มี รพ. รับ`,go:['d',d.name]}));
-  I.overl.forEach(([a,b,km2])=>items.push({c:'#d97706',t:`"${a.name}" ทับกับ "${b.name}" (${km2.toFixed(2)} ตร.กม.)`,go:['c',a.id]}));
-  I.noHospCustom.forEach(c=>items.push({c:'#d97706',t:`"${c.name}" ยังไม่ได้เลือก รพ.`,go:['c',c.id]}));
-  I.notCap.forEach(d=>items.push({c:'#7c3aed',t:`เขต${d.name} ส่งไป ${HBY[S.assign[d.name]].short} ซึ่งไม่ผ่านตัวกรองศักยภาพ`,go:['d',d.name]}));
-  I.slow.forEach(d=>{ const t=travel(d.name,S.assign[d.name]); items.push({c:'#d97706',t:`เขต${d.name} → ${HBY[S.assign[d.name]].short} ${fmtMin(t.min)}`,go:['d',d.name]}); });
-  const box=$('#issues');
-  box.innerHTML = items.length? `<div class="muted" style="margin:2px 0 4px">รายการที่ควรตรวจ (${items.length}) · คลิกเพื่อไปที่จุดนั้น</div>`+items.map((x,i)=>`<div class="issue" data-go="${i}"><span class="dot" style="background:${x.c}"></span><span>${esc(x.t)}</span></div>`).join('')
-    : `<div class="issue" style="cursor:default"><span class="dot" style="background:#16a34a"></span><span>ทุกเขตมี รพ. รับ ไม่มีพื้นที่ทับกัน</span></div>`;
-  box._items=items;
-  box.classList.toggle('show', UI.issuesOpen || I.unassigned.length>0 || I.overl.length>0);
+  const lock = UI.mode==='paint';
+  $('#legend').innerHTML = `<label class="lgsw${lock?' lock':''}"><input type="checkbox" id="colorBy" ${on?'checked':''} ${lock?'disabled':''}> แยกสีตาม รพ. ที่รับผิดชอบ${lock?' <span class="muted">(เปิดอยู่ในโหมดระบายเขต)</span>':''}</label>`+rows.join('');
 }
 function renderHint(){
   const m=UI.mode, h=HBY[UI.brush];
@@ -716,7 +708,7 @@ function renderChips(){
 function select(kind,id,fit){
   UI.sel = kind?{kind,id}:null;
   if(E) E.clearRoute && E.clearRoute();
-  renderDrawer(); renderSel(); renderMarkers(); renderList();
+  renderDrawer(); if(E && !colorOn()) renderDistricts(); renderSel(); renderMarkers(); renderList();
   if(fit && kind) fitTo(kind,id);
 }
 function fitTo(kind,id){
@@ -749,7 +741,7 @@ function renderDrawer(){
     body=`
       <div class="blk"><h4>รพ. ที่รับผิดชอบ ${h?(isDef?'<span class="badge def">ค่าเริ่มต้น</span>':'<span class="badge man">กำหนดเอง</span>'):'<span class="badge bad">ยังไม่มี</span>'}</h4>
         <select class="field" id="dSel">${hospOptions(code,d.name)}</select>
-        ${h?`<div style="margin-top:10px;display:flex;gap:10px;align-items:center"><span class="num" style="background:${h.color}">${h.idx}</span><div><b>${esc(h.short)}</b><div class="muted">ขับรถ ${fmtKm(t.km)} · ประมาณ ${fmtMin(t.min)} (ถนนโล่ง) · ชั่วโมงเร่งด่วนอาจถึง ~${Math.round(t.min*1.8)} นาที</div>${capPills(code)}</div></div>`:''}
+        ${h?`<div style="margin-top:10px;display:flex;gap:10px;align-items:center"><span class="num" style="background:${h.color}">${h.idx}</span><div><b>${esc(h.short)}</b><div class="muted">สังกัด ${esc(h.org)}</div><div class="muted">ขับรถ ${fmtKm(t.km)} · ประมาณ ${fmtMin(t.min)} (ถนนโล่ง) · ชั่วโมงเร่งด่วนอาจถึง ~${Math.round(t.min*1.8)} นาที</div>${capPills(code)}</div></div>`:''}
         ${isDef?'':`<div style="margin-top:8px"><button class="btn sm" id="dDef">กลับไปใช้ค่าเริ่มต้น (${esc(HBY[DATA.assign[d.name]].short)})</button></div>`}
       </div>
       <div class="blk"><h4>รพ. ที่ใกล้ที่สุดตามเวลาขับรถ</h4>
@@ -774,6 +766,7 @@ function renderDrawer(){
     head=`<div class="k"><span class="num" style="background:${h.color};display:inline-grid;width:20px;height:20px;font-size:10px;vertical-align:-5px;margin-right:4px">${h.idx}</span>${esc(h.org)} · ${h.type==='gov'?'รัฐ':'เอกชน'}</div><h2>${esc(h.full)}</h2>`;
     body=`
       <div class="blk"><dl class="kv">
+        <dt>สังกัด</dt><dd>${esc(h.org)} · ${h.type==='gov'?'รัฐ':'เอกชน'}</dd>
         <dt>ที่ตั้ง</dt><dd>${esc(h.address||('เขต'+h.district))}</dd>
         <dt>โทรศัพท์</dt><dd>${esc(h.phone||'–')} <span class="badge warn">รอยืนยัน</span></dd>
         <dt>รหัสหน่วย</dt><dd>${esc(h.code)}</dd>
@@ -804,7 +797,7 @@ function renderDrawer(){
     body=`
       <div class="blk"><h4>ชื่อพื้นที่</h4><input class="field" id="cName" value="${esc(c.name)}" maxlength="120"></div>
       <div class="blk"><h4>รพ. ที่รับผิดชอบ</h4><select class="field" id="cSel">${hospOptions(c.hosp,null)}</select>
-        ${c.hosp?`<div class="muted" style="margin-top:6px">${HBY[c.hosp].full}</div>`:''}</div>
+        ${c.hosp?`<div class="muted" style="margin-top:6px">${esc(HBY[c.hosp].full)} · สังกัด ${esc(HBY[c.hosp].org)}</div>`:''}</div>
       <div class="blk"><dl class="kv"><dt>ขนาด</dt><dd>${area.toFixed(2)} ตร.กม. · ${c.pts.length} จุด</dd>
         <dt>ทับเขต</dt><dd>${over.length?over.map(d=>'เขต'+esc(d.name)).join(', '):'–'}</dd></dl>
         ${ov.length?`<div style="margin-top:8px">${ov.map(x=>`<span class="badge warn">ทับกับ "${esc((x[0].id===c.id?x[1]:x[0]).name)}" ${x[2].toFixed(2)} ตร.กม.</span>`).join(' ')}</div>`:''}</div>
@@ -826,7 +819,7 @@ function renderDrawer(){
       <div class="blk"><h4>รพ. ที่ขับรถถึงเร็วที่สุด ${filterOn()?`<span class="badge man">เฉพาะที่มี ${CAPS.filter(x=>UI.filt[x.k]).map(x=>x.s).join(' + ')}</span>`:''}</h4>
         ${!p.list?'<div class="muted">กำลังคำนวณเวลาขับรถไป รพ. ทั้ง 28 แห่ง…</div>':!filt.length?'<div class="muted">ไม่มี รพ. ที่ผ่านตัวกรอง ลองเอาตัวกรองศักยภาพออก</div>':
         `<table class="tbl near"><tr><th>รพ.</th><th style="text-align:right">ระยะทาง</th><th style="text-align:right">เวลา</th><th></th></tr>
-        ${filt.slice(0,8).map((x,i)=>`<tr class="${i===0?'cur':''}"><td><span class="rk">${i+1}</span><span class="nm">${esc(x.h.short)}</span>${x.h.code===respCode?' <span class="badge def">ตามพื้นที่</span>':''}<br>${capPills(x.h.code)}</td>
+        ${filt.slice(0,8).map((x,i)=>`<tr class="${i===0?'cur':''}"><td><span class="rk">${i+1}</span><span class="nm">${esc(x.h.short)}</span>${x.h.code===respCode?' <span class="badge def">ตามพื้นที่</span>':''}<div class="muted org">${esc(x.h.org)}</div>${capPills(x.h.code)}</td>
           <td class="n">${fmtKm(x.km)}</td><td class="n"><b>${fmtMin(x.min)}</b></td>
           <td class="n acts"><button class="btn sm" data-proute="${x.h.code}" ${canRoute?'':'disabled title="ต้องใช้ Longdo key"'}>เส้นทาง</button> <a class="btn sm" target="_blank" rel="noopener" href="${gmaps([p.lat,p.lng],[x.h.lat,x.h.lng])}">G↗</a></td></tr>`).join('')}</table>`}
         ${p.list&&filterOn()&&filt.length<p.list.length?`<div class="muted" style="margin-top:4px">ซ่อน ${p.list.length-filt.length} แห่งที่ไม่ผ่านตัวกรอง</div>`:''}
@@ -834,7 +827,7 @@ function renderDrawer(){
         <div class="muted" style="margin-top:6px">${p.est?'⚠ ประมาณจากระยะเส้นตรง (เชื่อมต่อบริการคำนวณเส้นทางไม่ได้)':'เวลาขับรถตามถนนจริง (OSRM) ไม่รวมรถติด · ชั่วโมงเร่งด่วนอาจนานขึ้นราว 1.8 เท่า'}</div>
       </div>
       <div class="blk"><h4>รพ. ตามพื้นที่รับผิดชอบที่กำหนดไว้</h4>
-        ${respCode?`<div class="resp"><span class="num" style="background:${HBY[respCode].color}">${HBY[respCode].idx}</span><div><b>${esc(HBY[respCode].short)}</b>${respRow?` · ${fmtKm(respRow.km)} · ${fmtMin(respRow.min)}`:''}<div class="muted">${area?`ตามพื้นที่ที่วาดเอง "${esc(area.name)}"`:`ตามเขต${esc(p.dist)}`}</div></div></div>`
+        ${respCode?`<div class="resp"><span class="num" style="background:${HBY[respCode].color}">${HBY[respCode].idx}</span><div><b>${esc(HBY[respCode].short)}</b>${respRow?` · ${fmtKm(respRow.km)} · ${fmtMin(respRow.min)}`:''}<div class="muted">สังกัด ${esc(HBY[respCode].org)}</div><div class="muted">${area?`ตามพื้นที่ที่วาดเอง "${esc(area.name)}"`:`ตามเขต${esc(p.dist)}`}</div></div></div>`
           :`<div class="muted">${p.dist?`เขต${esc(p.dist)} ยังไม่มี รพ. รับ`:'จุดนี้อยู่นอกเขต กทม. จึงไม่มีพื้นที่รับผิดชอบที่กำหนดไว้'}</div>`}
         ${respCode&&filt&&filt[0]&&filt[0].h.code!==respCode?`<div class="note">รพ. ที่ขับรถถึงเร็วที่สุด (${esc(filt[0].h.short)}) ไม่ใช่ รพ. ตามพื้นที่รับผิดชอบ</div>`:''}
       </div>
@@ -895,7 +888,7 @@ function setMode(m){
   $('#mapwrap').classList.toggle('paint',m==='paint'); $('#mapwrap').classList.toggle('draw',m==='draw');
   $('#drawbar').hidden = m!=='draw';
   if(m==='draw'){ UI.draft=[]; if(UI.sel){ UI.sel=null; renderDrawer(); renderSel(); } renderDraft(); if(E && E.map) E.map.doubleClickZoom.disable(); } else if(E && E.map) E.map.doubleClickZoom.enable();
-  renderHint(); renderList(); renderMarkers();
+  renderHint(); renderList(); if(E){ renderDistricts(); renderOutlines(); renderSel(); } renderLegend();
 }
 function setBrush(code){ UI.brush=code; renderHint(); renderList(); renderMarkers(); if(code&&code!=='__erase') toast(`ระบายด้วย ${HBY[code].short} · คลิกเขตบนแผนที่`); }
 function finishDraft(){
@@ -1041,7 +1034,7 @@ function exportGeoJSON(){
 }
 
 /* ============================== wiring ============================== */
-function refresh(){ renderMap(); renderKpis(); renderList(); renderHint(); renderDrawer(); $('#btnUndo').disabled=!undoStack.length; }
+function refresh(){ renderMap(); renderLegend(); renderList(); renderHint(); renderDrawer(); $('#btnUndo').disabled=!undoStack.length; }
 
 document.getElementById('modes').addEventListener('click',e=>{ const b=e.target.closest('button'); if(b) setMode(b.dataset.mode); });
 document.getElementById('hlist').addEventListener('click',e=>{
@@ -1050,8 +1043,9 @@ document.getElementById('hlist').addEventListener('click',e=>{
   if(UI.mode==='draw'){ UI.brush=code; toast(`พื้นที่ที่วาดจะให้ ${HBY[code].short} รับ`); renderList(); return; }
   select('h',code,true);
 });
-document.getElementById('kpis').addEventListener('click',()=>{ UI.issuesOpen=!UI.issuesOpen; $('#issues').classList.toggle('show',UI.issuesOpen||computeIssues().unassigned.length>0); });
-document.getElementById('issues').addEventListener('click',e=>{ const el=e.target.closest('[data-go]'); if(!el) return; const it=$('#issues')._items[+el.dataset.go]; if(it){ if(UI.mode==='draw') setMode('view'); select(it.go[0],it.go[1],true); } });
+document.getElementById('legend').addEventListener('change',e=>{ if(e.target.id!=='colorBy') return;
+  UI.colorBy=e.target.checked; try{ localStorage.setItem('strokeMap.colorBy',UI.colorBy?'1':'0'); }catch(err){}
+  if(E){ renderDistricts(); renderOutlines(); renderSel(); } renderLegend(); });
 document.getElementById('capChips').addEventListener('click',e=>{ const b=e.target.closest('[data-cap]'); if(!b) return; UI.filt[b.dataset.cap]=!UI.filt[b.dataset.cap]; renderChips(); refresh(); if(UI.pt&&UI.pt.list&&UI.sel&&UI.sel.kind==='p') fitPatient(); });
 document.getElementById('q').addEventListener('input',e=>{ UI.q=e.target.value; renderList(); });
 (function(){ const orgs=[...new Set(HOSP.map(h=>h.org))].sort((a,b)=>a.localeCompare(b,'th'));
@@ -1111,7 +1105,7 @@ async function boot(){
     setEngineBadge('osm', window.__LONGDO_KEY ? 'โหลด Longdo ไม่สำเร็จ (ตรวจ key / โดเมน) · ใช้แผนที่สำรอง' : null);
     E=LeafletEngine(el,()=>{ refresh(); fitAll(); });
   }
-  renderChips(); renderHint(); renderKpis(); renderList();
+  renderChips(); renderHint(); renderLegend(); renderList();
   $('#findnote').innerHTML = (window.__LONGDO_KEY?'ค้นด้วย Longdo':'ค้นด้วย OpenStreetMap (ใส่ Longdo key จะค้นสถานที่ไทยได้ครบกว่า)')+' · พิมพ์พิกัด เช่น 13.887, 100.582 ได้ · หรือกด 📍 ปักหมุดเอง';
 }
 function fitAll(){ let b=[90,180,-90,-180]; for(const d of DIST) for(const r of d.rings) for(const [la,ln] of r) b=[Math.min(b[0],la),Math.min(b[1],ln),Math.max(b[2],la),Math.max(b[3],ln)]; E.fit(b); }
