@@ -858,12 +858,12 @@ function renderDrawer(){
         ${inf.dist?`<dt>เขต/อำเภอ</dt><dd>${esc(inf.dist)}</dd>`:''}
         ${inf.prov?`<dt>จังหวัด</dt><dd>${esc(inf.prov)}${inf.post?' '+esc(inf.post):''}</dd>`:''}
       </dl>`}
-      ${inf&&inf.roadPt?`<div class="roadbox"><div><span class="rdot"></span><b>ถนนที่ใกล้ที่สุด:</b> ${esc(inf.roadPt.name)} · ${inf.roadPt.km<=0.01?'หมุดอยู่บนถนนแล้ว':'ห่าง '+fmtM(inf.roadPt.km)}</div>
+      ${inf&&inf.roadPt?`<div class="roadbox"><div><span class="rdot"></span><b>ถนนที่ใกล้ที่สุด:</b> ${esc(inf.roadPt.name)} · ${inf.roadPt.km<=0.01?'หมุดอยู่บนถนนแล้ว':'ห่าง '+fmtM(inf.roadPt.km)}${inf.roadPt.src?` <span class="muted">(จาก ${esc(inf.roadPt.src)})</span>`:''}</div>
         <div class="muted ll">${fmtLL(inf.roadPt.lat,inf.roadPt.lng)}</div>
         ${inf.roadPt.km>0.01?`<div class="btns" style="margin-top:6px"><button class="btn sm" id="pToRoad">ย้ายหมุดไปที่จุดบนถนน</button> <button class="btn sm" id="pCopyRoad">คัดลอกพิกัดจุดบนถนน</button> <a class="btn sm" target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=${inf.roadPt.lat},${inf.roadPt.lng}">G↗</a></div>
         <div class="muted" style="margin-top:4px">ใช้เมื่อผู้ป่วยอยู่ในซอยลึก หมู่บ้าน หรือพื้นที่ปิด เพื่อหาจุดที่รถพยาบาลเข้าถึงได้ ควรสอบถามทางเข้าจากผู้แจ้งเพิ่ม</div>`:''}</div>`:''}
       <dl class="kv" style="margin-top:6px"><dt>พิกัด</dt><dd><span class="ll">${fmtLL(p.lat,p.lng)}</span> <button class="btn sm" id="pCopyLL">คัดลอก</button> <a class="btn sm" target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=${p.lat},${p.lng}">G↗</a></dd></dl>
-      ${inf&&inf.near&&inf.near.length?`<div class="nearby"><div class="muted" style="margin:8px 0 4px">สถานที่ใกล้เคียง · คลิกเพื่อย้ายหมุดไปที่นั่น</div>${inf.near.map((x,i)=>`<button class="nb" data-nb="${i}"><span>${esc(x.name)}</span><small>${fmtM(x.km)}</small></button>`).join('')}</div>`:''}
+      ${inf&&inf.near&&inf.near.length?`<div class="nearby"><div class="muted" style="margin:8px 0 4px">สถานที่ใกล้เคียง (จุดสังเกตที่คนรู้จักขึ้นก่อน) · คลิกเพื่อย้ายหมุดไปที่นั่น</div>${inf.near.map((x,i)=>`<button class="nb" data-nb="${i}"><span>${esc(x.name)}</span><small>${fmtM(x.km)}</small></button>`).join('')}</div>`:''}
     </div>`;
     body=`
       <div class="blk"><h4>รพ. ที่ขับรถถึงเร็วที่สุด ${filterOn()?`<span class="badge man">เฉพาะที่มี ${CAPS.filter(x=>UI.filt[x.k]).map(x=>x.s).join(' + ')}</span>`:''}</h4>
@@ -998,17 +998,42 @@ function parseLatLng(q){
 const fmtLL=(la,ln)=>`${la.toFixed(6)}, ${ln.toFixed(6)}`;
 function fmtM(km){ return km<1?Math.round(km*1000/5)*5+' ม.':km.toFixed(1)+' กม.'; }
 const PLACE_CACHE=new Map();
+// ให้คะแนนสถานที่ใกล้เคียง: จุดสังเกตที่คนรู้จัก (วัด โรงเรียน รพ. สถานี ตลาด ห้าง ฯลฯ) มาก่อนร้าน/บริษัทเล็กที่ไม่มีหมวด
+// หมวด (tag/ไอคอน) ของ Longdo หรือคำขึ้นต้นชื่อ · ไม่จับคำกลางชื่อ เช่น "ถ.เข้าวัดหลักสี่" ไม่นับเป็นวัด
+const LM_MAJOR_TAG=/\b(temple|education|school|university|hospital|clinic|station|bts|mrt|airport|mall|department|market|government|police|park|mosque|church|village|condo|fuel|gas_station|post_office|stadium)/i;
+const LM_MAJOR_NAME=/^(วัด|โรงเรียน|โรงพยาบาล|รพ\.|มหาวิทยาลัย|วิทยาลัย|สถานี(?!ชาร์จ)|สนามบิน|ท่าอากาศยาน|ศูนย์การค้า|ห้าง|เซ็นทรัล|โลตัส|บิ๊กซี|แม็คโคร|ตลาด|สำนักงานเขต|ที่ว่าการ|สถานีตำรวจ|สน\.|สวน|มัสยิด|โบสถ์|หมู่บ้าน|คอนโด|ปั๊ม|สะพาน|ไปรษณีย์|สนามกีฬา|กรม|กระทรวง|การไฟฟ้า|การประปา)/;
+const LM_MINOR=/bus_stop|ป้ายรถ|convenien|7-eleven|เซเว่น|แฟมิลี่มาร์ท|pharmacy|ร้านขายยา|bank|ธนาคาร|atm|restaurant|ร้านอาหาร|cafe|coffee|hotel|โรงแรม|^อาคาร|building|tower|ทาวเวอร์|พลาซ่า/i;
+function lmScore(x){
+  const tags=(x.tags||[]).join(' ')+' '+(x.icon||''), m=x.km*1000;
+  const junk=/^(ตู้|สถานีชาร์จ|จุดตัด|ป้ายจราจร)/.test(x.name)||/Railroad|charging/i.test(tags);
+  let v = junk ? m*1.4+60 : (LM_MAJOR_TAG.test(tags)||LM_MAJOR_NAME.test(x.name)) ? m*0.5 : LM_MINOR.test(tags+' '+x.name) ? m*0.9+25 : m*1.4+40;
+  if((x.tags||[]).includes('OSM')) v+=10;
+  if(!x.verified) v+=60;
+  return v;
+}
+// จุดบนถนนที่ใกล้ที่สุดจาก OSRM (OpenStreetMap) ใช้เมื่อ Longdo ไม่ส่งถนนมา
+async function osrmNearestRoad(lat,lng){
+  try{ const c=new AbortController(); setTimeout(()=>c.abort(),8000);
+    const j=await fetch(`https://router.project-osrm.org/nearest/v1/driving/${lng.toFixed(6)},${lat.toFixed(6)}?number=1`,{signal:c.signal}).then(r=>r.json());
+    const w=j.code==='Ok'&&j.waypoints&&j.waypoints[0]; if(!w) return null;
+    return {lat:w.location[1], lng:w.location[0], name:w.name||'', km:(w.distance||0)/1000, src:'OpenStreetMap'}; }catch(e){ return null; }
+}
 async function placeInfo(lat,lng){
   const ck=lat.toFixed(5)+','+lng.toFixed(5); if(PLACE_CACHE.has(ck)) return PLACE_CACHE.get(ck);
   const k=window.__LONGDO_KEY; let info;
   const tmo=u=>{ const c=new AbortController(); setTimeout(()=>c.abort(),10000); return fetch(u,{signal:c.signal}).then(r=>r.json()); };
+  const osrmRoad=osrmNearestRoad(lat,lng);
+  let roadNames=[];
   if(k){
     const [a,pois]=await Promise.all([
       tmo(`https://api.longdo.com/map/services/address?lon=${lng}&lat=${lat}&noelevation=1&key=${encodeURIComponent(k)}`).catch(()=>null),
-      tmo(`https://api.longdo.com/POIService/json/search?lon=${lng}&lat=${lat}&limit=12&span=1km&locale=th&key=${encodeURIComponent(k)}`).catch(()=>null)]);
-    const near=((pois&&pois.data)||[]).filter(x=>x.name&&x.lat&&!x.obsoleted&&x.type!=='road'&&!/^(ถนน|\d|เลขที่)/.test(x.name.trim())&&!/(แขวง|ตำบล|ต\.|อ\.)\S/.test(x.name))
-      .map(x=>({name:x.name.trim(),addr:x.address||'',lat:+x.lat,lng:+x.lon,km:haversineKm([lat,lng],[+x.lat,+x.lon])}))
-      .filter((x,i,arr)=>arr.findIndex(y=>y.name===x.name)===i).sort((x,y)=>x.km-y.km).slice(0,6);
+      tmo(`https://api.longdo.com/POIService/json/search?lon=${lng}&lat=${lat}&limit=40&span=1km&locale=th&key=${encodeURIComponent(k)}`).catch(()=>null)]);
+    const all=((pois&&pois.data)||[]).filter(x=>x.name&&x.lat&&!x.obsoleted).map(x=>({name:x.name.trim(),addr:x.address||'',lat:+x.lat,lng:+x.lon,
+      km:haversineKm([lat,lng],[+x.lat,+x.lon]),tags:x.tag||[],verified:x.verified!==false,type:x.type,icon:x.icon||''}));
+    const roadish=x=>x.type==='road'||/greydot|blank/.test(x.icon)||/^(ถนน|ซอย|ทางพิเศษ)/.test(x.name);
+    roadNames=all.filter(x=>roadish(x)&&!/\d{5}$/.test(x.name)).sort((a,b)=>a.km-b.km);
+    const near=all.filter(x=>!roadish(x)&&!/^(\d|เลขที่)/.test(x.name)&&!/(แขวง|ตำบล|ต\.|อ\.)\S/.test(x.name))
+      .filter((x,i,arr)=>arr.findIndex(y=>y.name===x.name)===i).map(x=>({...x,score:lmScore(x)})).sort((x,y)=>x.score-y.score).slice(0,8);
     const rp = a && a.road_lat && a.road_lon ? {lat:+a.road_lat, lng:+a.road_lon, name:a.road||'ถนนไม่ทราบชื่อ', km:haversineKm([lat,lng],[+a.road_lat,+a.road_lon])} : null;
     info = a ? {road:a.road||'', sub:a.subdistrict||'', dist:a.district||'', prov:a.province||'', post:a.postcode||'', aoi:a.aoi||'', near, roadPt:rp, src:'Longdo'} : (near.length?{near,src:'Longdo'}:null);
   }
@@ -1017,8 +1042,14 @@ async function placeInfo(lat,lng){
       info={road:d.road||'', sub:d.quarter||d.suburb_district||d.subdistrict||'', dist:d.suburb||d.city_district||d.district||'', prov:d.city||d.state||d.province||'', post:d.postcode||'',
         aoi:(j.name&&j.name!==d.road)?j.name:'', near:[], src:'OpenStreetMap'}; }catch(e){ info=null; }
   }
+  if(info && !info.roadPt){
+    const r=await osrmRoad;
+    if(r){ if(!r.name){ const rn=roadNames.find(x=>haversineKm([r.lat,r.lng],[x.lat,x.lng])<=0.03); r.name=rn?rn.name:'ซอยหรือทางที่ไม่มีชื่อในแผนที่'; }
+      info.roadPt=r; }
+  }
   if(info){ info.full=[info.road,info.sub,info.dist,info.prov,info.post].filter(Boolean).join(' ');
-    const n=info.near&&info.near[0]; info.label = n&&n.km<=0.15 ? `ใกล้ ${n.name}` : (info.aoi||info.road||info.sub||''); }
+    const n=(info.near||[]).find(x=>x.km<=0.3);
+    info.label = n ? `ใกล้ ${n.name} (${fmtM(n.km)})` : (info.aoi||info.road||(info.roadPt&&info.roadPt.name&&!/ไม่มีชื่อ/.test(info.roadPt.name)?info.roadPt.name:'')||info.sub||''); }
   PLACE_CACHE.set(ck,info); return info;
 }
 function coordPatient(c){ return {lat:c.lat,lng:c.lng,name:`พิกัด ${fmtLL(c.lat,c.lng)}`,addr:'',coord:true}; }
